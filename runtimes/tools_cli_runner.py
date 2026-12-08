@@ -13,7 +13,7 @@ SPLUNK_EVENTS: List[Dict[str, str]] = [
 ]
 
 
-def _eval_splunk(cmd: str) -> str:
+def _eval_splunk(cmd: str) -> Dict[str, object]:
     events = list(SPLUNK_EVENTS)
     m_st = re.search(r"sourcetype=([A-Za-z0-9_-]+)", cmd)
     if m_st:
@@ -22,28 +22,19 @@ def _eval_splunk(cmd: str) -> str:
     if m_act:
         events = [e for e in events if e["action"] == m_act.group(1)]
 
-    m_stats = re.search(r"\|\s*stats\s+count\s+by\s+([A-Za-z0-9_]+)", cmd, re.I)
+    m_stats = re.search(r"\|\s*(?:stats\s+count\s+by|top)\s+([A-Za-z0-9_]+)", cmd, re.I)
     if m_stats:
         field = m_stats.group(1)
         counts = Counter(e.get(field, "unknown") for e in events)
-        lines = [f"{field:16s} | count", "-" * 17 + "+" + "-" * 7]
-        for k, v in counts.most_common():
-            lines.append(f"{str(k):16s} | {v}")
-        return "\n".join(lines)
+        rows = [[str(k), v] for k, v in counts.most_common()]
+        lines = [f"{field:16s} | count", "-" * 17 + "+" + "-" * 7] + [f"{r[0]:16s} | {r[1]}" for r in rows]
+        return {"output": "\n".join(lines), "columns": [field, "count"], "rows": rows}
 
-    m_top = re.search(r"\|\s*top\s+([A-Za-z0-9_]+)", cmd, re.I)
-    if m_top:
-        field = m_top.group(1)
-        counts = Counter(e.get(field, "unknown") for e in events)
-        lines = [f"{field:16s} | count", "-" * 17 + "+" + "-" * 7]
-        for k, v in counts.most_common(5):
-            lines.append(f"{str(k):16s} | {v}")
-        return "\n".join(lines)
-
-    lines = ["index    | sourcetype | src_ip        | user   | action", "-" * 56]
-    for e in events:
-        lines.append(f"{e['index']:8s} | {e['sourcetype']:10s} | {e['src_ip']:13s} | {e['user']:6s} | {e['action']}")
-    return "\n".join(lines)
+    rows = [[e["index"], e["sourcetype"], e["src_ip"], e["user"], e["action"]] for e in events]
+    lines = ["index    | sourcetype | src_ip        | user   | action", "-" * 56] + [
+        f"{e['index']:8s} | {e['sourcetype']:10s} | {e['src_ip']:13s} | {e['user']:6s} | {e['action']}" for e in events
+    ]
+    return {"output": "\n".join(lines), "columns": ["index", "sourcetype", "src_ip", "user", "action"], "rows": rows}
 
 
 def run_tools_cli(command: str) -> Dict[str, str]:
@@ -66,7 +57,8 @@ def run_tools_cli(command: str) -> Dict[str, str]:
             "error": "",
         }
     if "index=" in low or "| stats" in low or "| top" in low or "sourcetype=" in low:
-        return {"output": _eval_splunk(cmd), "error": ""}
+        res = _eval_splunk(cmd)
+        return {"output": res["output"], "error": "", "columns": res["columns"], "rows": res["rows"]}
     if "_cluster/health" in low or "_ilm/policy" in low or "logs-*/_search" in low or "event.category:" in low or "grok {" in low:
         return {
             "output": '{\n  "cluster_name": "certiva-soc-elk",\n  "status": "green",\n  "number_of_nodes": 3,\n  "hits_matched": 4,\n  "ecs_version": "8.11"\n}',
@@ -105,6 +97,11 @@ def run_tools_cli(command: str) -> Dict[str, str]:
                 "Nmap done: 1 IP address (1 host up) scanned in 0.42 seconds"
             ),
             "error": "",
+            "columns": ["Host", "Port/Proto", "State", "Service", "Version"],
+            "rows": [
+                ["10.10.20.15", "22/tcp", "open", "ssh", "OpenSSH 9.6p1 Ubuntu"],
+                ["10.10.20.15", "443/tcp", "open", "ssl/http", "nginx 1.24.0"],
+            ],
         }
     if low.startswith(("tshark", "wireshark", "capinfos")):
         if low.startswith("capinfos"):
@@ -122,6 +119,12 @@ def run_tools_cli(command: str) -> Dict[str, str]:
                 "  3 0.004810 10.10.20.15 -> 93.184.216.34 TCP 51200 -> 443 [SYN]"
             ),
             "error": "",
+            "columns": ["No.", "Time", "Source", "Destination", "Protocol", "Info"],
+            "rows": [
+                [1, "0.000000", "10.10.20.15", "10.10.1.53", "DNS", "Standard query A api.certiva.lab"],
+                [2, "0.002140", "10.10.1.53", "10.10.20.15", "DNS", "Response A 93.184.216.34"],
+                [3, "0.004810", "10.10.20.15", "93.184.216.34", "TCP", "51200 -> 443 [SYN]"],
+            ],
         }
     if low.startswith(("dig ", "nslookup ", "whois ", "theharvester")):
         return {"output": f'[OSINT/DNS Lab] Query: {cmd}\nResult: "v=DMARC1; p=reject; rua=mailto:dmarc@certiva.lab" (SPF/DKIM aligned)', "error": ""}
@@ -132,7 +135,17 @@ def run_tools_cli(command: str) -> Dict[str, str]:
     if low.startswith(("msfconsole", "use ", "search ")):
         return {"output": "msf6 > [Authorized Lab] Module loaded. Use 'check' to verify target safely.", "error": ""}
     if low.startswith("spiderfoot"):
-        return {"output": "[*] SpiderFoot OSINT scan initialized for certiva-tech.local (DNS, WHOIS, Certs): 4 synthetic records collected.", "error": ""}
+        return {
+            "output": "[*] SpiderFoot OSINT scan initialized for certiva-tech.local (DNS, WHOIS, Certs): 4 synthetic records collected.",
+            "error": "",
+            "columns": ["Entity Type", "Value", "Module", "Risk"],
+            "rows": [
+                ["DOMAIN_NAME", "certiva-tech.local", "sfp_dnsresolve", "Info"],
+                ["IP_ADDRESS", "10.10.20.15", "sfp_dnsresolve", "Info"],
+                ["SSL_CERTIFICATE", "CN=lab.certiva.local", "sfp_sslcert", "Low"],
+                ["EMAILADDR", "admin@certiva-tech.local", "sfp_whois", "Medium"],
+            ],
+        }
     if low.startswith(("vol", "volatility")):
         return {"output": "PID   PPID  ImageFileName     Offset(V)\n4     0     System            0xfa80018a2040\n644   512   lsass.exe         0xfa8002b19880", "error": ""}
     if low.startswith(("ausearch", "sudo -l", "find / -perm")):
@@ -153,8 +166,26 @@ def run_tools_cli(command: str) -> Dict[str, str]:
         return {"output": "Notice: suricata: Configuration provided was silently validated (0 errors).", "error": ""}
     if low.startswith("snort"):
         return {"output": "Snort successfully validated the configuration! (124 rules loaded)", "error": ""}
+    if low.startswith(("opnsense", "pfctl")):
+        return {
+            "output": "OPNsense Packet Filter (pf) Active Ruleset:\npass in quick on vtnet0 proto tcp to 192.168.50.10 port 443\nblock drop in log quick on wan from any to any",
+            "error": "",
+            "columns": ["Action", "Interface", "Proto", "Destination", "Port", "Log"],
+            "rows": [
+                ["PASS", "DMZ (vtnet0)", "TCP", "192.168.50.10", "443", "No"],
+                ["BLOCK", "WAN (em0)", "ANY", "ANY", "ANY", "Yes"],
+            ],
+        }
     if low.startswith("show ip route"):
-        return {"output": "Codes: C - connected, S - static, O - OSPF\nC    10.10.20.0/24 is directly connected, GigabitEthernet0/0\nO    192.168.50.0/24 [110/2] via 10.10.20.1, 00:14:22, GigabitEthernet0/0", "error": ""}
+        return {
+            "output": "Codes: C - connected, S - static, O - OSPF\nC    10.10.20.0/24 is directly connected, GigabitEthernet0/0\nO    192.168.50.0/24 [110/2] via 10.10.20.1, 00:14:22, GigabitEthernet0/0",
+            "error": "",
+            "columns": ["Code", "Network", "Next Hop / AD", "Interface"],
+            "rows": [
+                ["C", "10.10.20.0/24", "Directly Connected", "GigabitEthernet0/0"],
+                ["O", "192.168.50.0/24", "[110/2] via 10.10.20.1", "GigabitEthernet0/0"],
+            ],
+        }
     if low.startswith("show access-lists"):
         return {"output": "Extended IP access list 110\n    10 permit tcp any host 192.168.50.10 eq 443 (42 matches)\n    20 deny ip any 192.168.50.0 0.0.0.255 log (7 matches)", "error": ""}
     if low.startswith("show vlan"):
