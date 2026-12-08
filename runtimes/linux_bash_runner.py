@@ -3,10 +3,12 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Dict
 
-WS_DIR = Path("/tmp/certiva_bash_ws") if os.name != "nt" else Path.cwd() / ".tmp_bash_ws"
+WS_ROOT = Path("/tmp/certiva_bash_ws") if os.name != "nt" else Path.cwd() / ".tmp_bash_ws"
+TTL_SECONDS = 3600
 TIMEOUT_SECONDS = 8
 MAX_OUT = 14000
 
@@ -38,16 +40,24 @@ VIRTUAL_FILES["/etc/passwd"] = (
 )
 
 
-def _ensure_ws() -> Path:
-    WS_DIR.mkdir(parents=True, exist_ok=True)
+def _ensure_ws(session_id: str = "default") -> Path:
+    WS_ROOT.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    for d in WS_ROOT.iterdir():
+        if d.is_dir() and now - d.stat().st_mtime > TTL_SECONDS:
+            shutil.rmtree(d, ignore_errors=True)
+    safe_id = re.sub(r"[^A-Za-z0-9_-]", "", session_id or "default")[:48] or "default"
+    ws = WS_ROOT / safe_id
+    ws.mkdir(parents=True, exist_ok=True)
     for name, content in SEED_FILES.items():
-        p = WS_DIR / name
+        p = ws / name
         if not p.exists():
             p.write_text(content, encoding="utf-8")
-    return WS_DIR
+    os.utime(ws, None)
+    return ws
 
 
-def run_bash(command: str) -> Dict[str, str]:
+def run_bash(command: str, session_id: str = "default") -> Dict[str, str]:
     cmd = (command or "").strip()
     if not cmd:
         return {"output": "", "error": "Enter a Linux/Bash command (type 'help' for examples)."}
@@ -68,7 +78,7 @@ def run_bash(command: str) -> Dict[str, str]:
     # On Linux/Docker (Railway), execute real /bin/bash inside isolated workspace
     bash_bin = shutil.which("bash") if os.name != "nt" else None
     if bash_bin:
-        ws = _ensure_ws()
+        ws = _ensure_ws(session_id)
         try:
             proc = subprocess.run(
                 [bash_bin, "-c", cmd],

@@ -35,6 +35,7 @@ class ExecuteRequest(BaseModel):
     code: str = ""
     command: str = ""
     course: str = ""
+    session_id: str = "default"
 
 
 @app.get("/health")
@@ -80,11 +81,11 @@ def execute_code(payload: ExecuteRequest):
     if mode == "java":
         return JSONResponse(run_java(src))
     if mode == "bash":
-        return JSONResponse(run_bash(src))
+        return JSONResponse(run_bash(src, session_id=payload.session_id))
     if mode == "powershell":
         return JSONResponse(run_powershell(src))
     if mode == "sql":
-        return JSONResponse(run_sql(src))
+        return JSONResponse(run_sql(src, session_id=payload.session_id))
     if mode == "tools":
         return JSONResponse(run_tools_cli(src))
     return JSONResponse({"output": "", "error": f"Unsupported runtime mode: {mode}"}, status_code=400)

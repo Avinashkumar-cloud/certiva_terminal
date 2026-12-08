@@ -136,6 +136,11 @@
 
     let currentMode = "{{ default_mode }}";
     let ALL_COURSES = [];
+    let SESSION_ID = sessionStorage.getItem("cv_term_sid");
+    if (!SESSION_ID) {
+      SESSION_ID = "s_" + Math.random().toString(36).slice(2, 12);
+      sessionStorage.setItem("cv_term_sid", SESSION_ID);
+    }
 
     function renderSnippets(customList) {
       const bar = document.getElementById("snippetBar");
@@ -182,7 +187,7 @@
         const res = await fetch("/api/execute", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: currentMode, code, command: code, course: document.getElementById("courseSelect").value || "{{ course }}" })
+          body: JSON.stringify({ mode: currentMode, code, command: code, course: document.getElementById("courseSelect").value || "{{ course }}", session_id: SESSION_ID })
         });
         const data = await res.json();
         box.innerHTML = "";
