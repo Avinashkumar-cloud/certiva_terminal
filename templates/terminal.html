@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Certivva All-in-One Practice Terminal</title>
+  <style>
+    :root { --bg: #0B1220; --panel: #111827; --border: #1E293B; --text: #F8FAFC; --muted: #94A3B8; --blue: #0056D2; --blue-hi: #2563EB; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; background: #080E1A; border-bottom: 1px solid var(--border); gap: 10px; flex-wrap: wrap; }
+    .brand { font-weight: 800; font-size: 14.5px; display: flex; align-items: center; gap: 8px; }
+    .course-select { background: #0F172A; color: #F8FAFC; border: 1px solid #334155; border-radius: 8px; padding: 5px 10px; font-size: 12.5px; max-width: 260px; }
+    .tabs { display: flex; gap: 5px; flex-wrap: wrap; }
+    .tab-btn { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 5px 10px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .tab-btn.active { background: var(--blue); color: #fff; border-color: var(--blue-hi); }
+    .workspace { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+    .pane { display: flex; flex-direction: column; border-right: 1px solid var(--border); min-height: 0; }
+    .pane:last-child { border-right: none; }
+    .pane-hdr { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .run-btn { background: var(--blue); color: #fff; border: none; padding: 7px 16px; border-radius: 8px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+    .run-btn:hover { background: var(--blue-hi); }
+    textarea { flex: 1; width: 100%; background: #0F172A; color: #E2E8F0; border: none; padding: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; line-height: 1.55; resize: none; outline: none; }
+    .output-box { flex: 1; background: #020617; padding: 14px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
+    .err { color: #F87171; }
+    .plot-img { max-width: 100%; margin-top: 12px; border-radius: 8px; background: #fff; padding: 6px; }
+    .snippets { display: flex; gap: 6px; padding: 8px 14px; background: var(--panel); border-top: 1px solid var(--border); flex-wrap: wrap; }
+    .snip-btn { background: #1E293B; color: #CBD5E1; border: 1px solid #334155; border-radius: 6px; padding: 4px 10px; font-size: 11.5px; cursor: pointer; }
+    @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .pane { border-right: none; border-bottom: 1px solid var(--border); } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>Certivva All-in-One Terminal</span>
+      <select id="courseSelect" class="course-select" aria-label="Select Course">
+        <option value="">-- Select Any Course ({{ courses|length }}) --</option>
+        {% for c in courses %}
+        <option value="{{ c.slug }}" {% if c.slug == course %}selected{% endif %}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="tabs" id="modeTabs">
+      <button class="tab-btn" data-mode="python" onclick="setMode('python')">Python &amp; Libs</button>
+      <button class="tab-btn" data-mode="javascript" onclick="setMode('javascript')">JavaScript</button>
+      <button class="tab-btn" data-mode="c" onclick="setMode('c')">C</button>
+      <button class="tab-btn" data-mode="cpp" onclick="setMode('cpp')">C++</button>
+      <button class="tab-btn" data-mode="java" onclick="setMode('java')">Java</button>
+      <button class="tab-btn" data-mode="bash" onclick="setMode('bash')">Linux / Bash</button>
+      <button class="tab-btn" data-mode="powershell" onclick="setMode('powershell')">PowerShell</button>
+      <button class="tab-btn" data-mode="sql" onclick="setMode('sql')">SQL Visualizer</button>
+      <button class="tab-btn" data-mode="tools" onclick="setMode('tools')">Kali, Splunk &amp; Tools</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="pane">
+      <div class="pane-hdr">
+        <span id="editorLabel">Code / Command Input</span>
+        <button class="run-btn" id="runBtn" onclick="executeCode()">Run (Ctrl+Enter)</button>
+      </div>
+      <textarea id="codeEditor" spellcheck="false"></textarea>
+      <div class="snippets" id="snippetBar"></div>
+    </section>
+
+    <section class="pane">
+      <div class="pane-hdr">
+        <span>Terminal &amp; Visual Output</span>
+        <button class="snip-btn" onclick="document.getElementById('outputBox').textContent=''">Clear</button>
+      </div>
+      <div class="output-box" id="outputBox">Ready. Pick a course or runtime tab and click Run.</div>
+    </section>
+  </main>
+
+  <script>
+    const SAMPLES = {
+      python: {
+        default: "import numpy as np\nimport pandas as pd\n\narr = np.array([[10, 20, 30], [40, 50, 60]])\nprint('Shape:', arr.shape, 'Mean:', arr.mean())",
+        snippets: [
+          ["NumPy Broadcast", "import numpy as np\nprint(np.ones((3, 3)) + np.array([1, 2, 3]))"],
+          ["Matplotlib Plot", "import matplotlib.pyplot as plt\nplt.plot([1,2,3,4], [10,25,18,40], marker='o')\nplt.title('Sample Telemetry Trend')"],
+          ["FastAPI Health", "from fastapi import FastAPI\napp = FastAPI()\n@app.get('/health')\ndef ok(): return {'status': 'ok'}\nprint(ok())"]
+        ]
+      },
+      javascript: {
+        default: "const scores = [88, 92, 95];\nconsole.log('Avg:', scores.reduce((a,b)=>a+b,0)/scores.length);",
+        snippets: [["Closure Counter", "let n=0; console.log(++n); console.log(++n);"]]
+      },
+      c: {
+        default: "#include <stdio.h>\nint main(void){ printf(\"C99 Systems Ready\\n\"); return 0; }",
+        snippets: [["Safe snprintf", "#include <stdio.h>\nint main(void){ char b[32]; snprintf(b,sizeof(b),\"ok\"); printf(\"%s\\n\",b); return 0; }"]]
+      },
+      cpp: {
+        default: "#include <iostream>\nint main(){ std::cout << \"Modern C++ Ready\" << std::endl; return 0; }",
+        snippets: [["Vector Sort", "#include <iostream>\nint main(){ std::cout << \"RAII OK\" << std::endl; return 0; }"]]
+      },
+      java: {
+        default: "public class Main { public static void main(String[] a){ System.out.println(\"JVM Ready\"); } }",
+        snippets: [["Audit Record", "public class Main { public static void main(String[] a){ System.out.println(\"Code: 200\"); } }"]]
+      },
+      bash: {
+        default: "grep 'Failed' /workspace/auth.log",
+        snippets: [["List Files", "ls -la"], ["Check Sockets", "ss -tulpn"], ["ELF Sections", "readelf -S sample.elf"]]
+      },
+      powershell: {
+        default: "Get-WinEvent -FilterHashtable @{LogName='Security'; ID=4625}",
+        snippets: [["Processes JSON", "Get-Process | ConvertTo-Json"], ["Test Port 443", "Test-NetConnection 10.10.20.15 -Port 443"]]
+      },
+      sql: {
+        default: "SELECT u.email, SUM(o.total) AS total_spend\nFROM users u\nJOIN orders o ON o.user_id = u.id\nGROUP BY u.email;",
+        snippets: [
+          ["Audit Logs", "SELECT action, COUNT(*) AS hits FROM audit_logs GROUP BY action;"],
+          ["Window Sum", "SELECT id, total, SUM(total) OVER (ORDER BY id) AS running_total FROM orders;"]
+        ]
+      },
+      tools: {
+        default: "nmap -sV 10.10.20.15",
+        snippets: [
+          ["Splunk SPL", "index=security sourcetype=auth | stats count by src_ip"],
+          ["ELK Health", "curl -s http://localhost:9200/_cluster/health?pretty"],
+          ["Wazuh Logtest", "wazuh-logtest"],
+          ["Cisco Route", "show ip route"]
+        ]
+      }
+    };
+
+    let currentMode = "{{ default_mode }}";
+    let ALL_COURSES = [];
+
+    function renderSnippets(customList) {
+      const bar = document.getElementById("snippetBar");
+      bar.innerHTML = "";
+      const list = customList && customList.length ? customList.map(e => [e.label, e.code]) : SAMPLES[currentMode].snippets;
+      list.forEach(([label, code]) => {
+        const btn = document.createElement("button");
+        btn.className = "snip-btn";
+        btn.textContent = label;
+        btn.onclick = () => { document.getElementById("codeEditor").value = code; };
+        bar.appendChild(btn);
+      });
+    }
+
+    function setMode(mode, keepEditor) {
+      currentMode = SAMPLES[mode] ? mode : "python";
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.mode === currentMode));
+      if (!keepEditor) {
+        document.getElementById("codeEditor").value = SAMPLES[currentMode].default;
+        renderSnippets();
+      }
+    }
+
+    function loadCourseObj(c) {
+      if (!c || !c.slug) return;
+      setMode(c.mode || "python", c.examples && c.examples.length > 0);
+      if (c.examples && c.examples.length) {
+        document.getElementById("codeEditor").value = c.examples[0].code;
+        renderSnippets(c.examples);
+      }
+    }
+
+    document.getElementById("courseSelect").addEventListener("change", (e) => {
+      const slug = e.target.value;
+      const found = ALL_COURSES.find(c => c.slug === slug);
+      if (found) loadCourseObj(found);
+    });
+
+    async function executeCode() {
+      const box = document.getElementById("outputBox");
+      const code = document.getElementById("codeEditor").value;
+      box.textContent = "Running...";
+      try {
+        const res = await fetch("/api/execute", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: currentMode, code, command: code, course: document.getElementById("courseSelect").value || "{{ course }}" })
+        });
+        const data = await res.json();
+        box.innerHTML = "";
+        if (data.output) {
+          const pre = document.createElement("div");
+          pre.textContent = data.output;
+          box.appendChild(pre);
+        }
+        if (data.error) {
+          const err = document.createElement("div");
+          err.className = "err";
+          err.textContent = data.error;
+          box.appendChild(err);
+        }
+        if (data.plot_b64) {
+          const img = document.createElement("img");
+          img.className = "plot-img";
+          img.src = "data:image/png;base64," + data.plot_b64;
+          box.appendChild(img);
+        }
+        if (data.columns && data.columns.length && data.rows && data.rows.length) {
+          const tbl = document.createElement("table");
+          tbl.style.cssText = "width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px;";
+          const thead = document.createElement("thead");
+          const hr = document.createElement("tr");
+          data.columns.forEach(c => {
+            const th = document.createElement("th");
+            th.textContent = c;
+            th.style.cssText = "text-align:left;padding:6px 10px;border-bottom:1px solid #334155;color:#93C5FD;background:#0F172A;";
+            hr.appendChild(th);
+          });
+          thead.appendChild(hr);
+          tbl.appendChild(thead);
+          const tbody = document.createElement("tbody");
+          data.rows.forEach(r => {
+            const tr = document.createElement("tr");
+            r.forEach(v => {
+              const td = document.createElement("td");
+              td.textContent = v;
+              td.style.cssText = "padding:6px 10px;border-bottom:1px solid #1E293B;color:#E2E8F0;";
+              tr.appendChild(td);
+            });
+            tbody.appendChild(tr);
+          });
+          tbl.appendChild(tbody);
+          box.appendChild(tbl);
+
+          const lastIdx = data.columns.length - 1;
+          const vals = data.rows.map(r => Number(r[lastIdx]));
+          if (lastIdx >= 1 && vals.every(v => !Number.isNaN(v))) {
+            const maxV = Math.max(...vals, 1);
+            const chart = document.createElement("div");
+            chart.style.cssText = "margin-top:14px;padding:12px;background:#0F172A;border:1px solid #1E293B;border-radius:8px;";
+            chart.innerHTML = '<div style="font-size:11px;font-weight:700;color:#93C5FD;margin-bottom:8px;">SQL VISUALIZATION (' + data.columns[lastIdx] + ')</div>';
+            data.rows.forEach((r, i) => {
+              const pct = Math.max(4, Math.round((vals[i] / maxV) * 100));
+              const row = document.createElement("div");
+              row.style.cssText = "display:flex;align-items:center;gap:10px;margin:5px 0;font-size:12px;";
+              row.innerHTML = `<span style="width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#CBD5E1;">${r[0]}</span><div style="flex:1;background:#1E293B;border-radius:4px;height:14px;overflow:hidden;"><div style="width:${pct}%;background:#2563EB;height:100%;"></div></div><span style="width:60px;text-align:right;color:#F8FAFC;font-weight:700;">${vals[i]}</span>`;
+              chart.appendChild(row);
+            });
+            box.appendChild(chart);
+          }
+        }
+        if (!data.output && !data.error && !data.plot_b64) {
+          box.textContent = "(completed with no output)";
+        }
+      } catch (e) {
+        box.innerHTML = '<span class="err">Request failed: ' + e.message + '</span>';
+      }
+    }
+
+    document.getElementById("codeEditor").addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        executeCode();
+      }
+    });
+
+    const initCourse = {{ initial_course_json|safe }};
+    if (initCourse && initCourse.slug) loadCourseObj(initCourse);
+    else setMode(currentMode);
+
+    fetch("/api/courses").then(r => r.json()).then(d => { ALL_COURSES = d; }).catch(() => {});
+  </script>
+</body>
+</html>
