@@ -104,7 +104,14 @@
       },
       powershell: {
         default: "Get-WinEvent -FilterHashtable @{LogName='Security'; ID=4625}",
-        snippets: [["Processes JSON", "Get-Process | ConvertTo-Json"], ["Test Port 443", "Test-NetConnection 10.10.20.15 -Port 443"]]
+        snippets: [
+          ["Basic: Processes", "Get-Process | Where-Object { $_.CPU -gt 10 }"],
+          ["Services", "Get-Service | Where-Object { $_.Status -eq 'Running' }"],
+          ["NetTCP Connections", "Get-NetTCPConnection -State Established"],
+          ["CIM Process CmdLine", "Get-CimInstance Win32_Process | Select-Object ProcessId, CommandLine"],
+          ["SHA256 FileHash", "Get-FileHash C:\\lab\\sample.exe -Algorithm SHA256"],
+          ["Test Port 443", "Test-NetConnection 10.10.20.15 -Port 443"]
+        ]
       },
       sql: {
         default: "SELECT u.email, SUM(o.total) AS total_spend\nFROM users u\nJOIN orders o ON o.user_id = u.id\nGROUP BY u.email;",
@@ -116,8 +123,11 @@
       tools: {
         default: "nmap -sV 10.10.20.15",
         snippets: [
+          ["Nmap Ping Sweep", "nmap -sn 10.10.20.0/24"],
+          ["Nmap Vuln/OS (-A)", "nmap -A --script vuln 10.10.20.15"],
+          ["TShark DNS/HTTP", "tshark -r sample.pcap -Y 'dns || http'"],
+          ["TShark TCP Stats", "tshark -r sample.pcap -z conv,tcp"],
           ["Splunk SPL", "index=security sourcetype=auth | stats count by src_ip"],
-          ["ELK Health", "curl -s http://localhost:9200/_cluster/health?pretty"],
           ["Wazuh Logtest", "wazuh-logtest"],
           ["Cisco Route", "show ip route"]
         ]

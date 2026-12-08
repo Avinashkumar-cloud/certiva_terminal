@@ -77,6 +77,24 @@ def run_tools_cli(command: str) -> Dict[str, str]:
     if "nessusd" in low:
         return {"output": "● nessusd.service - Tenable Nessus Vulnerability Scanner\n   Loaded: loaded\n   Active: active (running) | Safe Checks: Enabled", "error": ""}
     if low.startswith("nmap"):
+        if "-sn" in low:
+            return {"output": "Starting Nmap 7.95 [Authorized Lab]\nNmap scan report for 10.10.20.1 (0.002s)\nNmap scan report for 10.10.20.15 (0.003s)\nNmap scan report for 10.10.20.50 (0.004s)\nNmap done: 256 IP addresses (3 hosts up) scanned in 1.12 seconds", "error": ""}
+        if "--script" in low or "-a" in low.split() or "-o" in low.split():
+            return {
+                "output": (
+                    "Starting Nmap 7.95 [Authorized Lab Target - Advanced Scan]\n"
+                    "Nmap scan report for 10.10.20.15\n"
+                    "PORT    STATE SERVICE  VERSION\n"
+                    "22/tcp  open  ssh      OpenSSH 9.6p1 Ubuntu\n"
+                    "| ssh-hostkey: 256 SHA256:x9kL... (ED25519)\n"
+                    "443/tcp open  ssl/http nginx 1.24.0\n"
+                    "|_http-server-header: nginx/1.24.0\n"
+                    "| ssl-cert: Subject: commonName=lab.certiva.local\n"
+                    "OS details: Linux 6.8 (Ubuntu 24.04)\n"
+                    "Nmap done: 1 IP address (1 host up) scanned in 1.84 seconds"
+                ),
+                "error": "",
+            }
         return {
             "output": (
                 "Starting Nmap 7.95 ( https://nmap.org ) [Authorized Lab Target]\n"
@@ -88,7 +106,15 @@ def run_tools_cli(command: str) -> Dict[str, str]:
             ),
             "error": "",
         }
-    if low.startswith("tshark"):
+    if low.startswith(("tshark", "wireshark", "capinfos")):
+        if low.startswith("capinfos"):
+            return {"output": "File name: sample.pcap\nNumber of packets: 1,420\nFile size: 214 kB\nAverage packet rate: 48.2 packets/sec", "error": ""}
+        if "-z conv" in low or "-z io,stat" in low:
+            return {"output": "================================================================================\nTCP Conversations\n10.10.20.15:51200 <-> 93.184.216.34:443   Frames: 18   Bytes: 4,820\n10.10.20.15:51204 <-> 10.10.1.53:53       Frames: 4    Bytes: 312\n================================================================================", "error": ""}
+        if "-t fields" in low:
+            return {"output": "10.10.20.15\tapi.certiva.lab\t93.184.216.34\n10.10.20.15\tauth.certiva.lab\t10.10.1.20", "error": ""}
+        if "tcp.flags.syn" in low:
+            return {"output": "  3 0.004810 10.10.20.15 -> 93.184.216.34 TCP 51200 -> 443 [SYN] Seq=0 Win=64240\n  4 0.012105 93.184.216.34 -> 10.10.20.15 TCP 443 -> 51200 [SYN, ACK] Seq=0 Ack=1", "error": ""}
         return {
             "output": (
                 "  1 0.000000 10.10.20.15 -> 10.10.1.53   DNS  Standard query 0x1a2b A api.certiva.lab\n"
